@@ -40,9 +40,15 @@
 
 - `public.dream_profiles` RLS: `is_dream_admin()`, 관리자 전체 select/update, 본인 insert(user/free), 관리자 이메일 JWT 기준 insert(admin/pro), `dream_profiles_guard` 트리거로 일반 회원 권한 상승 차단.
 - 확인: 일반 회원이 자기 행 `role=admin` PATCH → 200 응답이지만 트리거가 user로 되돌림(차단). 관리자 계정으로 타 회원 `plan` PATCH → 즉시 반영.
-- 검증에 쓴 `qa.dream%@example.com` 계정은 보고 시점에 삭제 정리 요청.
+- 검증에 쓴 `qa.dream%@example.com` 계정 3개(프로필 3행 + auth 2계정, 고아 행 1개 포함)는 **2026-11-29 10:44 KST 정리 완료**(`remaining_qa_profiles = 0`).
 
-## 5. 알려진 제약
+## 5. 마무리 상태
+
+- DB: `dream_profiles` 0행 (테스트 계정 없음). 현우님이 `have323807@gmail.com`으로 가입하면 그때 `admin/pro` 프로필이 생성되고 관리자 대시보드가 열린다.
+- 배포본·APK는 QA 계정 삭제와 무관하게 그대로 동작한다(로그인 게이트만 통과하면 됨).
+- `scripts/live-check.mjs`는 QA 계정이 다시 필요하므로, 재검증 시 계정을 재생성한 뒤 환경변수로 이메일/비밀번호를 넘긴다.
+
+## 6. 알려진 제약
 
 1. **Pollinations 무료 등급**: IP당 45초에 1장(402), 서버 혼잡 시 503 빈발. 앱은 `flux → turbo` 2회 시도 후 **SVG 폴백 + 재시도 버튼**으로 처리하며, 폴백 시에도 기록·해몽·카드는 정상 동작.
 2. **워터마크**: `nologo=true`를 보내지만 무료 등급 응답에 pollinations.ai 로고가 포함되는 경우가 있음(카드에서는 하단 그라데이션에 가려짐).

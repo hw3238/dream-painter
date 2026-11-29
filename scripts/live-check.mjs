@@ -1,8 +1,10 @@
 /**
  * 배포본 라이브 검증 — 실제 Supabase + 실제 Pollinations
- *   node scripts/live-check.mjs
- * QA 계정(qa.dreamuser/verify/admin)으로 로그인해 게이트·생성·달력·카드·관리자 PATCH를 확인한다.
- * 검증 후 DB 상태를 원래대로 되돌리고, 계정 정리는 별도 SQL로 진행한다.
+ *   QA_FREE_EMAIL=... QA_FREE_PASSWORD=... QA_ADMIN_EMAIL=... QA_ADMIN_PASSWORD=... node scripts/live-check.mjs
+ *
+ * 주의: 2026-11-29 완료 시점에 QA 계정(qa.dream%@example.com)은 브리프 요구대로 삭제되었다.
+ * 다시 실행하려면 Supabase Auth에 QA 계정 2개(일반/관리자)를 만들고,
+ * 관리자 계정은 SQL로 role='admin' 승격한 뒤 아래 기본값 또는 환경변수를 사용한다.
  */
 import { chromium } from 'playwright';
 import path from 'node:path';
@@ -14,8 +16,16 @@ const ROOT = path.resolve(__dirname, '..');
 const SHOTS = path.join(ROOT, 'docs', 'screens');
 const URL = 'https://hw3238.github.io/dream-painter/';
 
-const FREE = { email: 'qa.dreamuser@example.com', password: 'DreamQA!2026', name: 'QA유저' };
-const ADMIN = { email: 'qa.dreamadmin@example.com', password: 'DreamQA!2026', name: 'QA관리자' };
+const FREE = {
+  email: process.env.QA_FREE_EMAIL ?? 'qa.dreamuser@example.com',
+  password: process.env.QA_FREE_PASSWORD ?? 'DreamQA!2026',
+  name: 'QA유저',
+};
+const ADMIN = {
+  email: process.env.QA_ADMIN_EMAIL ?? 'qa.dreamadmin@example.com',
+  password: process.env.QA_ADMIN_PASSWORD ?? 'DreamQA!2026',
+  name: 'QA관리자',
+};
 
 mkdirSync(SHOTS, { recursive: true });
 
@@ -151,7 +161,7 @@ async function main() {
   check('실제 회원 목록 조회', rows >= 3, `${rows}명`);
   await page.screenshot({ path: path.join(SHOTS, 'live-05-admin.png') });
 
-  log('6 real Pro promote / revert');
+  log('6 real Pro promote → 계정 로그인 확인 → 원복');
   const target = page.locator('[data-testid="toggle-plan-qa.dreamuser@example.com"]');
   const beforeLabel = (await target.innerText()).trim();
   await target.click();
@@ -164,7 +174,29 @@ async function main() {
   );
   const afterLabel = (await target.innerText()).trim();
   check('실제 DB Pro 승격 PATCH', beforeLabel.includes('승격') && afterLabel.includes('해제'), `${beforeLabel} → ${afterLabel}`);
-  await target.click();
+
+  // 승격된 계정으로 다시 로그인 → Pro 잠금이 풀리는지 확인
+  await page.click('[data-testid="nav-my"]');
+  await page.locator('.menu-item.danger').click();
+  await page.waitForSelector('text=당신의 무의식을', { timeout: 15000 });
+  await login(page, FREE);
+  const proPill = await page.locator('.nav-item').count();
+  await page.click('[data-testid="nav-my"]');
+  await page.waitForSelector('.pill.pro', { timeout: 10000 });
+  check('승격 계정 로그인 시 PRO 등급 표시', proPill === 4 && (await page.locator('.pill.pro').count()) > 0);
+  check('Pro 전용 화풍 잠금 해제', (await page.locator('.chip.locked').count()) === 0);
+  await page.screenshot({ path: path.join(SHOTS, 'live-07-pro-user.png') });
+
+  // 관리자로 돌아가 원복
+  await page.locator('.menu-item.danger').click();
+  await page.waitForSelector('text=당신의 무의식을', { timeout: 15000 });
+  await login(page, ADMIN);
+  await page.click('[data-testid="nav-my"]');
+  await page.waitForSelector('[data-testid="admin-toggle"]', { timeout: 15000 });
+  await page.click('[data-testid="admin-toggle"]');
+  await page.waitForSelector('[data-testid="admin-user-list"]');
+  await wait(1000);
+  await page.locator('[data-testid="toggle-plan-qa.dreamuser@example.com"]').click();
   await page.waitForFunction(
     () =>
       document

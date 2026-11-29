@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-e2e/
+.tmp/
+.deploy/
+*.tsbuildinfo
+android/app/build/
+android/build/
+android/.gradle/
+android/capacitor-cordova-android-plugins/
+android/local.properties
+.DS_Store

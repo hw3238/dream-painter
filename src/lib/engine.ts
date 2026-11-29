@@ -20,7 +20,7 @@ export const ART_STYLES: ArtStyle[] = [
     name: '몽환 일러스트',
     short: '기본',
     pro: false,
-    en: 'ethereal dreamlike digital illustration, twilight purple and midnight indigo palette, soft golden starlight, glowing clouds, cinematic volumetric light, ultra detailed, ethereal atmosphere, no text',
+    en: 'ethereal luminous dreamlike digital illustration, glowing magical light, twilight purple and midnight indigo palette, sparkling golden starlight, celestial clouds, vibrant, intricate detail, no text',
     desc: '꿈결 같은 보랏빛 일러스트',
   },
   {
@@ -28,7 +28,7 @@ export const ART_STYLES: ArtStyle[] = [
     name: '타로 골드',
     short: '타로',
     pro: true,
-    en: 'ornate tarot card art, gold leaf filigree, mystical symbolism, art nouveau frame, deep royal indigo background, luminous gold accents, highly detailed painting, no text',
+    en: 'ornate tarot card art, gold leaf filigree, mystical glowing symbols, art nouveau ornament, deep royal indigo background, luminous gold accents, intricate painting, no text',
     desc: '황금빛 타로카드 화풍',
   },
   {
@@ -36,7 +36,7 @@ export const ART_STYLES: ArtStyle[] = [
     name: '지브리 수채화',
     short: '수채화',
     pro: true,
-    en: 'hand painted watercolor anime scenery, soft pastel sky, Studio Ghibli inspired, gentle light, warm nostalgic mood, delicate brush texture, no text',
+    en: 'hand painted watercolor anime scenery, soft pastel sky, Studio Ghibli inspired, gentle magical light, warm nostalgic mood, delicate brush texture, no text',
     desc: '따뜻한 수채화 애니메이션',
   },
   {
@@ -44,7 +44,7 @@ export const ART_STYLES: ArtStyle[] = [
     name: '다크 판타지',
     short: '다크',
     pro: true,
-    en: 'dark fantasy oil painting, gothic atmosphere, dramatic chiaroscuro, deep violet shadows, moonlit mist, epic composition, painterly detail, no text',
+    en: 'dark fantasy oil painting, gothic atmosphere, dramatic chiaroscuro, deep violet shadows, moonlit mist, epic luminous focal light, painterly detail, no text',
     desc: '고딕 다크 판타지 유화',
   },
   {
@@ -52,7 +52,7 @@ export const ART_STYLES: ArtStyle[] = [
     name: '네온 사이버',
     short: '네온',
     pro: true,
-    en: 'neon cyberpunk dreamscape, glowing magenta and cyan lights, holographic haze, futuristic surreal city of dreams, reflective surfaces, cinematic, no text',
+    en: 'neon cyberpunk dreamscape, glowing magenta and cyan lights, holographic haze, futuristic surreal dream city, reflective surfaces, vibrant cinematic glow, no text',
     desc: '네온 빛의 사이버 꿈',
   },
 ];
@@ -164,6 +164,11 @@ export function detectSymbols(text: string, limit = 6): DreamSymbol[] {
     const freqA = normalized.split(a.matched).length - 1;
     const freqB = normalized.split(b.matched).length - 1;
     if (freqB !== freqA) return freqB - freqA;
+    // 꿈의 정서를 강하게 끄는 상징(|luck| 큰)을 앞세운다.
+    // ("밤바다 위로 고래가" → 배경인 바다보다 주인공인 고래가 먼저)
+    const strengthA = Math.abs(a.symbol.luck);
+    const strengthB = Math.abs(b.symbol.luck);
+    if (strengthB !== strengthA) return strengthB - strengthA;
     return a.index - b.index;
   });
 

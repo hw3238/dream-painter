@@ -9,8 +9,6 @@ const MOOD_EN: Record<Mood, string> = {
   행복: 'joyful warm golden atmosphere',
 };
 
-const NEGATIVE = 'text, letters, watermark, logo, signature, frame border, low quality, deformed faces';
-
 export interface ArtRequest {
   text: string;
   mood: Mood;
@@ -18,28 +16,27 @@ export interface ArtRequest {
   seed: number;
 }
 
-export function buildImagePrompt({ text, mood, style, seed }: ArtRequest): string {
+export function buildImagePrompt({ text, mood, style }: ArtRequest): string {
   const styleSpec = STYLE_BY_ID[style] ?? ART_STYLES[0];
-  const words = symbolPromptWords(text);
-  const subject = words.join(', ');
+  // 이미지 모델은 짧고 주제가 앞에 오는 프롬프트를 잘 따른다.
+  // 상징 2개만 사용하고 화풍은 뒤에 붙인다.
+  const words = symbolPromptWords(text).slice(0, 2);
   return [
-    `A dream vision of ${subject}`,
+    words.join(', '),
     MOOD_EN[mood],
     styleSpec.en,
-    'dreamer silhouette small in scale, vast cosmic sky, glowing particles, vertical 3:4 composition, masterpiece, best quality',
-    `no ${NEGATIVE}`,
-    `seed ${seed}`,
+    'vertical composition, cinematic wide shot, highly detailed, no text',
   ].join(', ');
 }
 
-export function buildImageUrl(req: ArtRequest): string {
+export function buildImageUrl(req: ArtRequest, model = 'flux'): string {
   const prompt = buildImagePrompt(req);
   const params = new URLSearchParams({
     width: '768',
     height: '1024',
     nologo: 'true',
     seed: String(req.seed),
-    model: 'flux',
+    model,
   });
   return `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?${params.toString()}`;
 }
@@ -108,39 +105,69 @@ export interface GeneratedArt {
   url: string;
   dataUrl: string | null;
   fallback: boolean;
+  /** fallback 원인 — UI 안내 문구 분기 */
+  reason?: 'rate_limit' | 'busy' | 'error';
 }
 
-/** pollinations.ai 에서 실제 AI 이미지를 받아온다. 실패하면 SVG 폴백. */
-export async function generateArt(req: ArtRequest, opts?: { signal?: AbortSignal; timeoutMs?: number }): Promise<GeneratedArt> {
-  const url = buildImageUrl(req);
-  const timeoutMs = opts?.timeoutMs ?? 45000;
+async function fetchImage(url: string, timeoutMs: number, outer?: AbortSignal): Promise<string> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const onAbort = () => controller.abort();
-  opts?.signal?.addEventListener('abort', onAbort);
+  outer?.addEventListener('abort', onAbort);
   try {
     const res = await fetch(url, { signal: controller.signal, mode: 'cors' });
-    if (!res.ok) throw new Error(`image ${res.status}`);
+    if (!res.ok) {
+      const err = new Error(`image ${res.status}`) as Error & { status?: number };
+      err.status = res.status;
+      throw err;
+    }
     const blob = await res.blob();
     if (!blob.type.startsWith('image/') || blob.size < 2048) throw new Error('bad image');
-    const dataUrl = await new Promise<string>((resolve, reject) => {
+    return await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result));
       reader.onerror = () => reject(new Error('read failed'));
       reader.readAsDataURL(blob);
     });
-    return { url, dataUrl, fallback: false };
-  } catch {
-    const svg = fallbackSvg('Dream Painter', req.seed);
-    let dataUrl: string | null = null;
-    try {
-      dataUrl = await svgToPngDataUrl(svg);
-    } catch {
-      dataUrl = null;
-    }
-    return { url: svg, dataUrl, fallback: true };
   } finally {
     clearTimeout(timer);
-    opts?.signal?.removeEventListener('abort', onAbort);
+    outer?.removeEventListener('abort', onAbort);
   }
+}
+
+/**
+ * pollinations.ai 에서 실제 AI 이미지를 받아온다.
+ * 무료 등급은 서버가 자주 혼잡(503)하므로 flux → turbo 순으로 한 번 더 시도하고,
+ * 그래도 실패하면 고품질 SVG 폴백을 돌려준다.
+ * (402/429 = 45초당 1장 무료 한도 → 재시도 없이 바로 폴백)
+ */
+export async function generateArt(req: ArtRequest, opts?: { signal?: AbortSignal; timeoutMs?: number }): Promise<GeneratedArt> {
+  const timeoutMs = opts?.timeoutMs ?? 40000;
+  let lastReason: GeneratedArt['reason'] = 'error';
+
+  for (const model of ['flux', 'turbo'] as const) {
+    const url = buildImageUrl(req, model);
+    try {
+      const dataUrl = await fetchImage(url, timeoutMs, opts?.signal);
+      return { url, dataUrl, fallback: false };
+    } catch (err) {
+      const status = (err as { status?: number }).status ?? 0;
+      if (status === 402 || status === 429) {
+        lastReason = 'rate_limit';
+        break;
+      }
+      lastReason = status >= 500 ? 'busy' : 'error';
+      if (opts?.signal?.aborted) break;
+      await new Promise((r) => setTimeout(r, 2200));
+    }
+  }
+
+  const svg = fallbackSvg('Dream Painter', req.seed);
+  let dataUrl: string | null = null;
+  try {
+    dataUrl = await svgToPngDataUrl(svg);
+  } catch {
+    dataUrl = null;
+  }
+  return { url: svg, dataUrl, fallback: true, reason: lastReason };
 }

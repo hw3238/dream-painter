@@ -33,6 +33,13 @@ const LOADING_MSGS = [
 
 const LOGO = `${import.meta.env.BASE_URL}logo-192.png`;
 
+function fallbackMessage(reason?: 'rate_limit' | 'busy' | 'error') {
+  if (reason === 'rate_limit')
+    return '지금 꿈 그림 요청이 몰려 기본 아트로 보여드려요. 약 45초 뒤 [AI 그림 다시 시도]를 눌러주세요.';
+  if (reason === 'busy') return 'AI 그림 서버가 잠시 혼잡해 기본 아트로 보여드려요. 잠시 후 다시 시도해 주세요.';
+  return 'AI 그림 생성에 실패해 기본 아트로 보여드려요. 다시 시도할 수 있어요.';
+}
+
 function todayLabel() {
   const d = new Date();
   const dow = ['일', '월', '화', '수', '목', '금', '토'][d.getDay()];
@@ -56,11 +63,13 @@ export function HomeTab({ profile, dreams, onSaved, onOpenPro, onMakeCard, onToa
   const usedToday = useMemo(() => todayCount(dreams), [dreams]);
   const remaining = isPro ? Infinity : Math.max(0, FREE_DAILY_LIMIT - usedToday);
 
+  // 음성 인식 결과(중간/최종)를 입력창에 반영한다. 네이티브는 final 이벤트가
+  // 인식 종료 뒤에 올 수 있어 listening 상태와 무관하게 갱신한다.
   useEffect(() => {
-    if (speech.state !== 'listening') return;
+    if (!speech.transcript && !speech.interim) return;
     const merged = [baseRef.current, speech.transcript, speech.interim].filter(Boolean).join(' ').trim();
     if (merged) setText(merged);
-  }, [speech.transcript, speech.interim, speech.state]);
+  }, [speech.transcript, speech.interim]);
 
   useEffect(() => {
     if (!drawing) return;
@@ -122,7 +131,7 @@ export function HomeTab({ profile, dreams, onSaved, onOpenPro, onMakeCard, onToa
       };
       onSaved(record);
       setResult(record);
-      if (art.fallback) onToast('AI 그림 생성이 지연되어 기본 아트로 표시했어요. 다시 시도할 수 있어요.');
+      if (art.fallback) onToast(fallbackMessage(art.reason));
       window.setTimeout(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
     } catch {
       setError('꿈을 기록하지 못했어요. 잠시 후 다시 시도해 주세요.');
@@ -146,7 +155,7 @@ export function HomeTab({ profile, dreams, onSaved, onOpenPro, onMakeCard, onToa
       };
       onSaved(updated);
       setResult(updated);
-      onToast(art.fallback ? '아직 그림 생성이 어려워요. 잠시 후 다시 시도해 주세요.' : 'AI 그림을 새로 그렸어요!');
+      onToast(art.fallback ? fallbackMessage(art.reason) : 'AI 그림을 새로 그렸어요!');
     } finally {
       setRetrying(false);
     }
@@ -207,7 +216,9 @@ export function HomeTab({ profile, dreams, onSaved, onOpenPro, onMakeCard, onToa
             <span>
               {speech.state === 'listening'
                 ? '말을 마치면 마이크를 한 번 더 눌러주세요'
-                : '마이크를 누르고 편하게 이야기하세요'}
+                : speech.source === 'native'
+                  ? '마이크를 누르고 편하게 이야기하세요 (기기 음성 인식)'
+                  : '마이크를 누르고 편하게 이야기하세요'}
             </span>
             {speech.state === 'listening' && (speech.interim || speech.transcript) && (
               <div className="live-transcript">

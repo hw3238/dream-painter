@@ -2,7 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 export default defineConfig(({ mode }) => ({
-  base: mode === 'e2e' ? '/' : '/dream-painter/',
+  base: mode === 'e2e' ? '/' : mode === 'apk' ? './' : '/dream-painter/',
   plugins: [react()],
   define: {
     __DATA_MODE__: JSON.stringify(mode === 'e2e' ? 'stub' : 'supabase'),
